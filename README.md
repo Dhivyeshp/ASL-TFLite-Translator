@@ -1,171 +1,58 @@
-# 🤟 ASL-TFLite Translator
+# ASL TFLite Translator
 
-A real-time **American Sign Language to Text translator** that runs fully offline on a **Raspberry Pi 4B** using **MediaPipe**, **TensorFlow Lite**, and a custom-trained neural network.
+**Turns fingerspelled ASL letters into text on a Raspberry Pi, with no internet.**
 
-## 🧠 How It Works
-- **MediaPipe** extracts 21 3D landmarks from the hand in each frame
-- **Landmarks (63D vector)** are passed to a trained TFLite model
-- **Predicted letter** is shown with live autocomplete suggestions
-- All computation runs locally on-device (no internet required)
+<p align="center">
+  <a href="docs/demo.mp4"><img src="docs/demo.webp" alt="ASL Translator demo: hand landmarks are read and spelled into the word BADGE" width="100%"></a>
+  <br><sub><a href="docs/demo.mp4">Watch with sound</a></sub>
+</p>
 
----
+<sub>The hands in the video are real samples from the training data in this repo.</sub>
 
-## 🏗️ Project Structure
-```
-ASL-TFLite-Translator/
-├── asl_translator_custom.py     # Real-time inference on Pi
-## 📸 Demo
+## How it works
 
-Real-time hand gesture → letter prediction → autocomplete suggestions.
+1. **MediaPipe** finds 21 points on your hand in each camera frame.
+2. Their x, y and z positions become **63 numbers**.
+3. A small **TensorFlow Lite** model (70 KB) turns those numbers into a letter.
+4. Ten matching predictions in a row add the letter to your word, and word suggestions appear.
 
-## 📸 Demo
+The included model knows **A, B, C, D, E, F, G and Y**. You can [record your own letters](#train-your-own-letters) to add more. J and Z need movement, so a single frame can't capture them.
 
-Real-time hand gesture → letter prediction → autocomplete suggestions.
+## Run it
 
----
----
-## 📸 Demo
+You need a webcam and Python. It was built on a Raspberry Pi 4B.
 
-Real-time hand gesture → letter prediction → autocomplete suggestions.
-
----
-## 📸 Demo
-
-Real-time hand gesture → letter prediction → autocomplete suggestions.
-
----
-├── train_asl_model.py           # Keras model training
-├── convert_to_tflite.py         # Convert to TensorFlow Lite
-├── label_classes.npy            # Class label mappings
-├── model/
-│   └── custom_asl_model.tflite
-└── data/                        # (optional) Collected gesture data
-```
-
----
-
-## 🚀 Getting Started
-### 🧰 Requirements
 ```bash
-pip3 install -r requirements.txt
-```
-
-### 🐍 Run the Translator
-```bash
+git clone https://github.com/Dhivyeshp/ASL-TFLite-Translator.git
+cd ASL-TFLite-Translator
+pip3 install opencv-python mediapipe numpy tflite-runtime
 python3 asl_translator_custom.py
 ```
 
-### 📦 Train Your Own Model
+| Key | Action |
+|---|---|
+| `r` | Finish the word and start a new one |
+| `q` | Quit |
+
+`asl_translator_ishara.py` is a second version that uses a larger model covering A to Y (without J) and reads letters aloud. It also needs `pip3 install pyttsx3`.
+
+## Train your own letters
+
 ```bash
-python3 train_asl_model.py
-python3 convert_to_tflite.py
-```
-Make sure you update the label set and number of classes accordingly.
+pip3 install tensorflow scikit-learn pandas
 
----
-
-## 🔍 Tech Stack
-- Python 3.11
-- OpenCV + NumPy
-- MediaPipe (Hands)
-- TensorFlow / TensorFlow Lite
-- Raspberry Pi 4B (or any Linux SBC)
-
----
-
-## 📈 Future Improvements
-- Better temporal smoothing (LSTM or moving window)
-- Word/phrase prediction (not just letters)
-- Text-to-speech integration
-- Mobile or web UI version
-
----
-
-## 📜 License
-[MIT](LICENSE)
-
----
-
-## 🙌 Credits
-Huge thanks to:
-- [MediaPipe](https://google.github.io/mediapipe/)
-- TensorFlow Lite team
-- Community examples + ASL datasets
-
----
-
-> Built with ❤️ to make communication more accessible.
-
----
-
-## 🔧 Python Scripts
-
-### `asl_translator_custom.py`
-```python
-import cv2
-import numpy as np
-import mediapipe as mp
-import tensorflow.lite as tflite
-
-interpreter = tflite.Interpreter(model_path="model/custom_asl_model.tflite")
-interpreter.allocate_tensors()
-input_details = interpreter.get_input_details()
-output_details = interpreter.get_output_details()
-input_index = input_details[0]['index']
-output_index = output_details[0]['index']
-labels = np.load("label_classes.npy", allow_pickle=True)
-
-mp_hands = mp.solutions.hands
-hands = mp_hands.Hands()
-cap = cv2.VideoCapture(0)
-prev_letter = ''
-cooldown = 15
-frame_delay = 0
-transcript = ""
-
-while True:
-    ret, frame = cap.read()
-    if not ret:
-        break
-
-    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-    result = hands.process(rgb)
-
-    if result.multi_hand_landmarks:
-        for hand_landmarks in result.multi_hand_landmarks:
-            coords = []
-            for lm in hand_landmarks.landmark:
-                coords.extend([lm.x, lm.y, lm.z])
-            input_data = np.array(coords, dtype=np.float32).reshape(1, -1)
-            interpreter.set_tensor(input_index, input_data)
-            interpreter.invoke()
-            output = interpreter.get_tensor(output_index)
-            pred_index = np.argmax(output[0])
-            confidence = output[0][pred_index]
-
-            if confidence > 0.8:
-                predicted_letter = labels[pred_index]
-                if predicted_letter != prev_letter:
-                    transcript += predicted_letter
-                    prev_letter = predicted_letter
-                    frame_delay = cooldown
-                elif frame_delay > 0:
-                    frame_delay -= 1
-            else:
-                prev_letter = ''
-    else:
-        prev_letter = ''
-
-    cv2.putText(frame, f"{transcript}", (10, 50), cv2.FONT_HERSHEY_SIMPLEX, 1, (0,255,0), 2)
-    cv2.imshow("ASL Translator", frame)
-
-    if cv2.waitKey(1) & 0xFF == ord('q'):
-        break
-
-cap.release()
-cv2.destroyAllWindows()
+python3 collect_landmarks.py    # records 200 samples of one letter; repeat for each
+python3 prepare_dataset.py      # combines them into asl_dataset.csv
+python3 train_asl_model.py      # trains the network and saves the labels
+python3 convert_to_tflite.py    # writes custom_asl_model.tflite
 ```
 
----
+The network is small on purpose: two hidden layers of 128 and 64 units.
 
-> Let me know if you'd like me to add the `train_asl_model.py` and `convert_to_tflite.py` files next!
+## Ideas for next
+
+- Smoother predictions across frames
+- Letters that move, like J and Z
+- Whole words and phrases
+
+Thanks to [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/guide) and TensorFlow Lite.
