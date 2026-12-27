@@ -1,0 +1,6 @@
+
+# Never commit keys
+dhivyesh.txt*
+id_*
+*.pem
+*.key
